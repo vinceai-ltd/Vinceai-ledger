@@ -66,6 +66,8 @@ export const DraftUpdateSchema = z.object({
   tax_amount: z.number().finite(),
   total_amount: z.number().finite(),
   line_items: z.array(LineItemSchema),
+  gl_account: z.string().optional(),
+  tax_category: z.string().optional(),
   override_warnings: z.boolean().optional(),
 });
 
@@ -107,7 +109,8 @@ export type ValidationCode =
   | "DUPLICATE_FILE"
   | "DUPLICATE_INVOICE"
   | "INVALID_TAX_ID"
-  | "INVALID_DATE";
+  | "INVALID_DATE"
+  | "SECURITY_ALERT";
 
 export interface ValidationIssue {
   code: ValidationCode;

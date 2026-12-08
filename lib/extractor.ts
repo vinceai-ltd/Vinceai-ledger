@@ -150,7 +150,12 @@ function uint8ToBase64(bytes: Uint8Array): string {
 export async function extractInvoiceWithGemini(
   fileBytes: Uint8Array,
   mimeType: string
-): Promise<{ output: ExtractionOutput; rawJson: string; modelName: string }> {
+): Promise<{
+  output: ExtractionOutput;
+  rawJson: string;
+  modelName: string;
+  latencyMs: number;
+}> {
   const apiKey = getSecret("GEMINI_API_KEY");
   if (!apiKey) {
     throw new Error(
@@ -158,6 +163,7 @@ export async function extractInvoiceWithGemini(
     );
   }
 
+  const startedAt = Date.now();
   const ai = new GoogleGenAI({ apiKey });
   const modelName = "gemini-2.5-flash";
 
@@ -186,6 +192,7 @@ export async function extractInvoiceWithGemini(
     },
   });
 
+  const latencyMs = Date.now() - startedAt;
   const rawText = response.text;
   if (!rawText) {
     throw new Error("Gemini returned an empty response during extraction.");
@@ -211,5 +218,6 @@ export async function extractInvoiceWithGemini(
     output: validated.data,
     rawJson: rawText,
     modelName,
+    latencyMs,
   };
 }

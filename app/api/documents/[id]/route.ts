@@ -1,9 +1,15 @@
 import { NextResponse } from "next/server";
 import { recordAuditLog } from "@/lib/audit";
 import { ensureDefaultTenant, getDb, nowIso } from "@/lib/db";
+import {
+  classifyGlAndTax,
+  computeVerificationProof,
+  scanExtractedSecurity,
+} from "@/lib/intelligence";
 import { validateAndSaveFlags } from "@/lib/reconcile";
 import {
   type DbAuditLogRow,
+  type DbDocumentNoteRow,
   type DbDocumentRow,
   type DbExtractionRow,
   type DbValidationFlagRow,
@@ -21,7 +27,7 @@ async function loadSerializedDocument(id: string, tenantId: string) {
   );
   if (!doc) return null;
 
-  const [extraction, flags, auditLogs] = await Promise.all([
+  const [extraction, flags, auditLogs, notes] = await Promise.all([
     db.first<DbExtractionRow>(
       "SELECT * FROM extractions WHERE document_id = ?",
       [id]
@@ -34,9 +40,13 @@ async function loadSerializedDocument(id: string, tenantId: string) {
       "SELECT * FROM audit_logs WHERE document_id = ? ORDER BY created_at DESC LIMIT 50",
       [id]
     ),
+    db.all<DbDocumentNoteRow>(
+      "SELECT * FROM document_notes WHERE document_id = ? ORDER BY created_at DESC LIMIT 50",
+      [id]
+    ),
   ]);
 
-  return serializeDocument(doc, extraction, flags, auditLogs);
+  return serializeDocument(doc, extraction, flags, auditLogs, notes);
 }
 
 export async function GET(
@@ -116,13 +126,35 @@ export async function PATCH(
         }
       : null;
 
+    const glFallback = classifyGlAndTax({
+      supplier_name: data.supplier_name,
+      currency: data.currency,
+      subtotal: data.subtotal,
+      tax_amount: data.tax_amount,
+      line_items: data.line_items,
+    });
+    const glAccount = data.gl_account?.trim() || glFallback.glAccount;
+    const taxCategory = data.tax_category?.trim() || glFallback.taxCategory;
+    const proof = computeVerificationProof({
+      subtotal: data.subtotal,
+      tax_amount: data.tax_amount,
+      total_amount: data.total_amount,
+      line_items: data.line_items,
+    });
+    const sec = scanExtractedSecurity({
+      supplier_name: data.supplier_name,
+      invoice_number: data.invoice_number,
+      line_items: data.line_items,
+    });
+
     const ts = nowIso();
     if (existingExt) {
       await db.run(
         `UPDATE extractions
          SET language = ?, supplier_name = ?, supplier_tax_id = ?, invoice_number = ?,
              invoice_date = ?, due_date = ?, currency = ?, subtotal = ?, tax_amount = ?,
-             total_amount = ?, line_items_json = ?, updated_at = ?
+             total_amount = ?, line_items_json = ?, gl_account = ?, tax_category = ?,
+             verification_score = ?, security_risk = ?, updated_at = ?
          WHERE document_id = ?`,
         [
           data.language,
@@ -136,6 +168,10 @@ export async function PATCH(
           data.tax_amount,
           data.total_amount,
           JSON.stringify(data.line_items),
+          glAccount,
+          taxCategory,
+          proof.score,
+          sec.securityRisk,
           ts,
           id,
         ]
@@ -145,8 +181,9 @@ export async function PATCH(
         `INSERT INTO extractions
           (id, document_id, tenant_id, language, supplier_name, supplier_tax_id, invoice_number,
            invoice_date, due_date, currency, subtotal, tax_amount, total_amount, line_items_json,
-           confidence_json, model_name, extracted_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)`,
+           confidence_json, model_name, gl_account, tax_category, verification_score,
+           security_risk, extracted_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?, ?, ?, ?)`,
         [
           crypto.randomUUID(),
           id,
@@ -163,6 +200,10 @@ export async function PATCH(
           data.total_amount,
           JSON.stringify(data.line_items),
           JSON.stringify({ overall: 1, supplier: 1, tax_id: 1, totals: 1 }),
+          glAccount,
+          taxCategory,
+          proof.score,
+          sec.securityRisk,
           ts,
           ts,
         ]

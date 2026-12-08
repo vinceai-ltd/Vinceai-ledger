@@ -8,15 +8,19 @@ import {
   Bot,
   CheckCircle2,
   Clock,
+  Cpu,
   Download,
   FileSpreadsheet,
   FileText,
   Gauge,
+  Landmark,
   Loader2,
   RefreshCw,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UploadCloud,
   Zap,
@@ -51,6 +55,10 @@ interface DocumentRow {
     invoice_date: string;
     currency: string;
     total_amount: number;
+    gl_account?: string;
+    verification_score?: number;
+    extraction_latency_ms?: number | null;
+    security_risk?: "low" | "medium" | "high";
   } | null;
   validationFlags: ValidationFlagDto[];
 }
@@ -66,9 +74,19 @@ interface Kpis {
 interface Telemetry {
   straightThroughRate: number;
   avgCycleTimeSec: number | null;
+  avgLatencyMs: number | null;
   hoursSaved: number;
   leakageGuardedCount: number;
   autopilotReadyCount: number;
+}
+
+interface TaxSummaryRow {
+  currency: string;
+  docCount: number;
+  netTotal: number;
+  taxTotal: number;
+  grossTotal: number;
+  syncedGross: number;
 }
 
 export default function DashboardPage() {
@@ -83,10 +101,19 @@ export default function DashboardPage() {
   const [telemetry, setTelemetry] = useState<Telemetry>({
     straightThroughRate: 0,
     avgCycleTimeSec: null,
+    avgLatencyMs: null,
     hoursSaved: 0,
     leakageGuardedCount: 0,
     autopilotReadyCount: 0,
   });
+  const [taxSummary, setTaxSummary] = useState<TaxSummaryRow[]>([]);
+  const [copilotQuestion, setCopilotQuestion] = useState("");
+  const [copilotLoading, setCopilotLoading] = useState(false);
+  const [copilotAnswer, setCopilotAnswer] = useState<{
+    text: string;
+    latencyMs: number;
+    evaluatedDocs: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [runningAutopilot, setRunningAutopilot] = useState(false);
@@ -108,10 +135,12 @@ export default function DashboardPage() {
       const data = (await res.json()) as {
         kpis: Kpis;
         telemetry?: Telemetry;
+        taxSummary?: TaxSummaryRow[];
         documents: DocumentRow[];
       };
       setKpis(data.kpis);
       if (data.telemetry) setTelemetry(data.telemetry);
+      if (data.taxSummary) setTaxSummary(data.taxSummary);
       setDocuments(data.documents);
     } catch (err) {
       setErrorBanner(
@@ -242,6 +271,41 @@ export default function DashboardPage() {
       );
     } finally {
       setRunningAutopilot(false);
+    }
+  };
+
+  const handleAskCopilot = async (promptText?: string) => {
+    const q = (promptText ?? copilotQuestion).trim();
+    if (!q) return;
+    setCopilotQuestion(q);
+    setCopilotLoading(true);
+    setErrorBanner(null);
+    try {
+      const res = await fetch("/api/copilot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: q }),
+      });
+      const data = (await res.json()) as {
+        answer?: string;
+        latencyMs?: number;
+        evaluatedDocs?: number;
+        error?: string;
+      };
+      if (!res.ok || !data.answer) {
+        throw new Error(data.error || "Copilot request failed");
+      }
+      setCopilotAnswer({
+        text: data.answer,
+        latencyMs: data.latencyMs ?? 0,
+        evaluatedDocs: data.evaluatedDocs ?? 0,
+      });
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Failed to query CFO Copilot"
+      );
+    } finally {
+      setCopilotLoading(false);
     }
   };
 
@@ -454,16 +518,29 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* First-Principles Velocity & Leakage Telemetry Strip */}
-      <div className="grid grid-cols-2 gap-3 rounded-md border border-[#d9dfe6] bg-[#1b2432] px-4 py-3 text-white lg:grid-cols-4">
+      {/* First-Principles Velocity & Accelerated Pipeline Telemetry Strip */}
+      <div className="grid grid-cols-2 gap-3 rounded-md border border-[#d9dfe6] bg-[#1b2432] px-4 py-3 text-white lg:grid-cols-5">
         <div className="flex items-center gap-2.5">
           <Gauge className="h-4 w-4 shrink-0 text-[#36d399]" />
           <div>
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Straight-Through Rate
+              Straight-Through
             </div>
             <div className="text-sm font-bold tabular-nums text-white">
-              {telemetry.straightThroughRate}% zero-flag accuracy
+              {telemetry.straightThroughRate}% clean rate
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <Cpu className="h-4 w-4 shrink-0 text-[#a78bfa]" />
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Gemini Inference
+            </div>
+            <div className="text-sm font-bold tabular-nums text-white">
+              {telemetry.avgLatencyMs !== null
+                ? `${telemetry.avgLatencyMs} ms avg`
+                : "Ready"}
             </div>
           </div>
         </div>
@@ -471,12 +548,12 @@ export default function DashboardPage() {
           <Zap className="h-4 w-4 shrink-0 text-[#66b2ff]" />
           <div>
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Avg Cycle Time (Ingest → ERP)
+              Cycle (Ingest → ERP)
             </div>
             <div className="text-sm font-bold tabular-nums text-white">
               {telemetry.avgCycleTimeSec !== null
                 ? `${telemetry.avgCycleTimeSec}s`
-                : "Awaiting first sync"}
+                : "Awaiting sync"}
             </div>
           </div>
         </div>
@@ -495,12 +572,143 @@ export default function DashboardPage() {
           <ShieldCheck className="h-4 w-4 shrink-0 text-[#f87171]" />
           <div>
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Duplicate / Math Guarded
+              Leakage Guarded
             </div>
             <div className="text-sm font-bold tabular-nums text-white">
-              {telemetry.leakageGuardedCount} blocked exception(s)
+              {telemetry.leakageGuardedCount} blocked
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Executive Copilot & Multi-Currency VAT/TRN Preview */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="rounded-md border border-[#d9dfe6] bg-white p-4 lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eef1f5] pb-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-[#0070f2]" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#1d2d3e]">
+                AI CFO Copilot (Grounded on Live D1 Ledger)
+              </h2>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {[
+                "Summarize VAT exposure by currency",
+                "Which invoices have exceptions?",
+                "Audit Autopilot readiness",
+              ].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={copilotLoading}
+                  onClick={() => void handleAskCopilot(preset)}
+                  className="rounded border border-[#d9dfe6] bg-[#f5f6f7] px-2 py-0.5 text-[10px] font-semibold text-[#354a5f] hover:border-[#0070f2] hover:text-[#0070f2]"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleAskCopilot();
+            }}
+            className="mt-3 flex gap-2"
+          >
+            <input
+              type="text"
+              value={copilotQuestion}
+              onChange={(e) => setCopilotQuestion(e.target.value)}
+              placeholder="Ask about VAT/TRN liability, duplicate blocks, GL spend, or sync status..."
+              className="flex-1 rounded border border-[#bcc6d2] px-3 py-1.5 text-xs text-[#1d2d3e] focus:border-[#0070f2] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={copilotLoading || !copilotQuestion.trim()}
+              className="inline-flex items-center gap-1.5 rounded bg-[#0070f2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0057c2] disabled:opacity-50"
+            >
+              {copilotLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              Ask Copilot
+            </button>
+          </form>
+
+          {copilotAnswer && (
+            <div className="mt-3 rounded border border-[#b8d4f2] bg-[#f7faff] p-3 text-xs text-[#1d2d3e]">
+              <div className="mb-1 flex items-center justify-between text-[10px] font-semibold text-[#0a6ed1]">
+                <span>
+                  Grounded across {copilotAnswer.evaluatedDocs} D1 record(s)
+                </span>
+                <span className="font-mono">
+                  {copilotAnswer.latencyMs} ms · gemini-2.5-flash
+                </span>
+              </div>
+              <p className="whitespace-pre-wrap leading-relaxed">
+                {copilotAnswer.text}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-md border border-[#d9dfe6] bg-white p-4 lg:col-span-5">
+          <div className="flex items-center justify-between border-b border-[#eef1f5] pb-2">
+            <div className="flex items-center gap-2">
+              <Landmark className="h-4 w-4 text-[#107e3e]" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#1d2d3e]">
+                VAT / TRN Tax Period Preview
+              </h2>
+            </div>
+            <span className="text-[10px] font-semibold text-[#556b82]">
+              FTA 201 / HMRC MTD
+            </span>
+          </div>
+
+          {taxSummary.length === 0 ? (
+            <p className="mt-3 text-xs text-[#6a7d91]">
+              Upload and extract invoices to view live multi-currency net, VAT,
+              and posted gross totals.
+            </p>
+          ) : (
+            <div className="mt-2.5 overflow-x-auto">
+              <table className="min-w-full divide-y divide-[#eef1f5] text-xs">
+                <thead className="text-[10px] font-bold uppercase text-[#556b82]">
+                  <tr>
+                    <th className="py-1.5 text-left">CCY</th>
+                    <th className="py-1.5 text-right">Docs</th>
+                    <th className="py-1.5 text-right">Net</th>
+                    <th className="py-1.5 text-right">VAT/Tax</th>
+                    <th className="py-1.5 text-right">Gross</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#eef1f5] tabular-nums">
+                  {taxSummary.map((row) => (
+                    <tr key={row.currency}>
+                      <td className="py-1.5 font-mono font-bold text-[#1d2d3e]">
+                        {row.currency}
+                      </td>
+                      <td className="py-1.5 text-right text-[#556b82]">
+                        {row.docCount}
+                      </td>
+                      <td className="py-1.5 text-right text-[#354a5f]">
+                        {row.netTotal.toFixed(2)}
+                      </td>
+                      <td className="py-1.5 text-right font-semibold text-[#0a6ed1]">
+                        {row.taxTotal.toFixed(2)}
+                      </td>
+                      <td className="py-1.5 text-right font-bold text-[#1d2d3e]">
+                        {row.grossTotal.toFixed(2)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
 

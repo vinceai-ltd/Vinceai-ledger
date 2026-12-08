@@ -9,11 +9,14 @@ import {
   ArrowLeft,
   Calculator,
   CheckCircle2,
+  Cpu,
   Loader2,
+  MessageSquarePlus,
   Plus,
   RefreshCw,
   Save,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -42,6 +45,13 @@ interface AuditEntry {
   action: string;
   actor: string;
   summary: string;
+  createdAt: string;
+}
+
+interface NoteEntry {
+  id: string;
+  author: string;
+  note: string;
   createdAt: string;
 }
 
@@ -78,9 +88,15 @@ interface DocumentDetail {
       totals: number;
     } | null;
     modelName: string;
+    gl_account?: string;
+    tax_category?: string;
+    extraction_latency_ms?: number | null;
+    verification_score?: number;
+    security_risk?: "low" | "medium" | "high";
   } | null;
   validationFlags: ValidationFlag[];
   auditLogs?: AuditEntry[];
+  notes?: NoteEntry[];
 }
 
 function round2(n: number): number {
@@ -116,6 +132,10 @@ export default function DocumentReviewPage() {
   const [selectedProvider, setSelectedProvider] = useState<"zoho" | "odoo">(
     "zoho"
   );
+  const [glAccount, setGlAccount] = useState("General Purchases");
+  const [taxCategory, setTaxCategory] = useState("STANDARD");
+  const [noteInput, setNoteInput] = useState("");
+  const [addingNote, setAddingNote] = useState(false);
 
   const populateForm = useCallback((d: DocumentDetail) => {
     setOverrideWarnings(d.overrideWarnings);
@@ -134,6 +154,8 @@ export default function DocumentReviewPage() {
       setTaxAmount(d.extraction.tax_amount);
       setTotalAmount(d.extraction.total_amount);
       setLineItems(d.extraction.line_items ?? []);
+      setGlAccount(d.extraction.gl_account ?? "General Purchases");
+      setTaxCategory(d.extraction.tax_category ?? "STANDARD");
     }
   }, []);
 
@@ -249,6 +271,8 @@ export default function DocumentReviewPage() {
             tax_rate: Number(li.tax_rate),
             line_total: Number(li.line_total),
           })),
+          gl_account: glAccount,
+          tax_category: taxCategory,
           override_warnings: overrideWarnings,
         }),
       });
@@ -353,6 +377,34 @@ export default function DocumentReviewPage() {
     }
   };
 
+  const handleAddNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!noteInput.trim()) return;
+    setAddingNote(true);
+    try {
+      const res = await fetch(`/api/documents/${id}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note: noteInput.trim() }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        throw new Error(errData.error || "Failed to add note");
+      }
+      setNoteInput("");
+      await loadDocument();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to save note",
+      });
+    } finally {
+      setAddingNote(false);
+    }
+  };
+
   const unresolvedErrors = useMemo(
     () =>
       (doc?.validationFlags ?? []).filter(
@@ -444,6 +496,31 @@ export default function DocumentReviewPage() {
                 <span className="rounded border border-[#d9dfe6] bg-[#f5f6f7] px-1.5 py-0.5 font-mono text-[10px] text-[#354a5f]">
                   ⌘S Save · ⌘⏎ Post to ERP
                 </span>
+                {doc.extraction?.extraction_latency_ms && (
+                  <span className="inline-flex items-center gap-1 rounded border border-[#d9dfe6] bg-[#f5f6f7] px-1.5 py-0.5 font-mono text-[10px] text-[#354a5f]">
+                    <Cpu className="h-3 w-3 text-[#6366f1]" />
+                    {doc.extraction.extraction_latency_ms} ms
+                  </span>
+                )}
+                {doc.extraction && (
+                  <span className="inline-flex items-center gap-1 rounded border border-[#9fd7b5] bg-[#ebf8f1] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#107e3e]">
+                    Proof {Math.round((doc.extraction.verification_score ?? 1) * 100)}%
+                  </span>
+                )}
+                {doc.extraction && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
+                      doc.extraction.security_risk === "high"
+                        ? "border-[#f4b6b6] bg-[#ffebeb] text-[#bb0000]"
+                        : doc.extraction.security_risk === "medium"
+                          ? "border-[#f6c893] bg-[#fff4e5] text-[#b24b00]"
+                          : "border-[#9fd7b5] bg-[#ebf8f1] text-[#107e3e]"
+                    }`}
+                  >
+                    <ShieldAlert className="h-3 w-3" />
+                    Safety: {doc.extraction.security_risk ?? "low"}
+                  </span>
+                )}
                 {doc.extraction?.confidence_scores && (
                   <span className="inline-flex items-center gap-1 font-semibold text-[#0a6ed1]">
                     <Sparkles className="h-3.5 w-3.5" />
@@ -787,6 +864,50 @@ export default function DocumentReviewPage() {
                   <option value="bilingual">Bilingual EN/AR</option>
                 </select>
               </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#556b82]">
+                  GL Expense Account
+                </label>
+                <select
+                  value={glAccount}
+                  onChange={(e) => setGlAccount(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#bcc6d2] bg-white px-3 py-1.5 text-xs font-medium text-[#1d2d3e] focus:border-[#0070f2] focus:outline-none"
+                >
+                  <option value="General Purchases">General Purchases</option>
+                  <option value="Cloud & Software">Cloud & Software</option>
+                  <option value="Professional Services">
+                    Professional Services
+                  </option>
+                  <option value="Travel & Logistics">Travel & Logistics</option>
+                  <option value="Facilities & Utilities">
+                    Facilities & Utilities
+                  </option>
+                  <option value="Marketing & Media">Marketing & Media</option>
+                  <option value="IT Hardware & Supplies">
+                    IT Hardware & Supplies
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#556b82]">
+                  VAT / TRN Tax Category
+                </label>
+                <select
+                  value={taxCategory}
+                  onChange={(e) => setTaxCategory(e.target.value)}
+                  className="mt-1 w-full rounded border border-[#bcc6d2] bg-white px-3 py-1.5 font-mono text-xs text-[#1d2d3e] focus:border-[#0070f2] focus:outline-none"
+                >
+                  <option value="STANDARD">STANDARD</option>
+                  <option value="UAE_VAT_5">UAE_VAT_5 (5%)</option>
+                  <option value="KSA_VAT_15">KSA_VAT_15 (15%)</option>
+                  <option value="UK_VAT_20">UK_VAT_20 (20%)</option>
+                  <option value="UK_VAT_5">UK_VAT_5 (5%)</option>
+                  <option value="ZERO_RATED">ZERO_RATED (0%)</option>
+                  <option value="EXEMPT">EXEMPT</option>
+                </select>
+              </div>
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-3 rounded border border-[#d9dfe6] bg-[#f5f6f7] p-3 sm:grid-cols-3">
@@ -988,6 +1109,51 @@ export default function DocumentReviewPage() {
               </pre>
             </div>
           )}
+
+          {/* Operator Collaboration Notes */}
+          <div className="rounded-md border border-[#d9dfe6] bg-white p-4">
+            <h2 className="border-b border-[#eef1f5] pb-2 text-xs font-bold uppercase tracking-wider text-[#1d2d3e]">
+              Operator Review Notes ({doc.notes?.length ?? 0})
+            </h2>
+            <form onSubmit={(e) => void handleAddNote(e)} className="mt-3 flex gap-2">
+              <input
+                type="text"
+                value={noteInput}
+                onChange={(e) => setNoteInput(e.target.value)}
+                placeholder="Add compliance note, PO cross-reference, or sign-off comment..."
+                className="flex-1 rounded border border-[#bcc6d2] px-3 py-1.5 text-xs text-[#1d2d3e] focus:border-[#0070f2] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={addingNote || !noteInput.trim()}
+                className="inline-flex items-center gap-1 rounded bg-[#1b2432] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#2c3a4f] disabled:opacity-50"
+              >
+                {addingNote ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <MessageSquarePlus className="h-3.5 w-3.5" />
+                )}
+                Add Note
+              </button>
+            </form>
+            {doc.notes && doc.notes.length > 0 && (
+              <ul className="mt-3 divide-y divide-[#eef1f5] text-xs">
+                {doc.notes.map((n) => (
+                  <li key={n.id} className="flex items-start justify-between gap-3 py-2">
+                    <div>
+                      <span className="mr-2 font-mono text-[10px] font-bold text-[#0a6ed1]">
+                        {n.author}
+                      </span>
+                      <span className="text-[#1d2d3e]">{n.note}</span>
+                    </div>
+                    <span className="shrink-0 tabular-nums text-[10px] text-[#6a7d91]">
+                      {new Date(n.createdAt).toLocaleString()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
           {/* Document Flow / Audit History */}
           {doc.auditLogs && doc.auditLogs.length > 0 && (

@@ -136,9 +136,50 @@ export async function GET() {
       )
     );
 
+    const latencies = serialized
+      .map((d) => d.extraction?.extraction_latency_ms)
+      .filter((v): v is number => typeof v === "number" && v > 0);
+    const avgLatencyMs =
+      latencies.length > 0
+        ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length)
+        : null;
+
+    const taxByCurrency = new Map<
+      string,
+      {
+        currency: string;
+        docCount: number;
+        netTotal: number;
+        taxTotal: number;
+        grossTotal: number;
+        syncedGross: number;
+      }
+    >();
+    for (const d of serialized) {
+      if (!d.extraction) continue;
+      const cur = d.extraction.currency;
+      const prev = taxByCurrency.get(cur) ?? {
+        currency: cur,
+        docCount: 0,
+        netTotal: 0,
+        taxTotal: 0,
+        grossTotal: 0,
+        syncedGross: 0,
+      };
+      prev.docCount += 1;
+      prev.netTotal += d.extraction.subtotal;
+      prev.taxTotal += d.extraction.tax_amount;
+      prev.grossTotal += d.extraction.total_amount;
+      if (d.status === "synced" || d.status === "approved") {
+        prev.syncedGross += d.extraction.total_amount;
+      }
+      taxByCurrency.set(cur, prev);
+    }
+
     const telemetry = {
       straightThroughRate,
       avgCycleTimeSec,
+      avgLatencyMs,
       hoursSaved: Math.round(((kpis.synced + kpis.approved) * 8) / 6) / 10,
       leakageGuardedCount: leakageGuardedDocs.length,
       autopilotReadyCount: serialized.filter(
@@ -160,6 +201,7 @@ export async function GET() {
         : null,
       kpis,
       telemetry,
+      taxSummary: Array.from(taxByCurrency.values()),
       documents: serialized,
     });
   } catch (err) {

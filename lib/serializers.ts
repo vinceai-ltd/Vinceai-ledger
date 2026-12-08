@@ -37,6 +37,11 @@ export interface DbExtractionRow {
   confidence_json: string;
   raw_model_json: string | null;
   model_name: string;
+  gl_account?: string;
+  tax_category?: string;
+  extraction_latency_ms?: number | null;
+  verification_score?: number;
+  security_risk?: string;
   extracted_at: string;
   updated_at: string;
 }
@@ -63,6 +68,15 @@ export interface DbAuditLogRow {
   created_at: string;
 }
 
+export interface DbDocumentNoteRow {
+  id: string;
+  document_id: string;
+  tenant_id: string;
+  author: string;
+  note: string;
+  created_at: string;
+}
+
 export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
@@ -76,7 +90,8 @@ export function serializeDocument(
   doc: DbDocumentRow,
   extraction: DbExtractionRow | null,
   validationFlags: DbValidationFlagRow[],
-  auditLogs?: DbAuditLogRow[]
+  auditLogs?: DbAuditLogRow[],
+  notes?: DbDocumentNoteRow[]
 ) {
   const lineItems = extraction
     ? safeJsonParse<LineItem[]>(extraction.line_items_json, [])
@@ -125,6 +140,14 @@ export function serializeDocument(
           line_items: lineItems,
           confidence_scores: confidenceScores,
           modelName: extraction.model_name,
+          gl_account: extraction.gl_account ?? "General Purchases",
+          tax_category: extraction.tax_category ?? "STANDARD",
+          extraction_latency_ms: extraction.extraction_latency_ms ?? null,
+          verification_score: extraction.verification_score ?? 1,
+          security_risk: (extraction.security_risk ?? "low") as
+            | "low"
+            | "medium"
+            | "high",
           extractedAt: extraction.extracted_at,
           updatedAt: extraction.updated_at,
         }
@@ -147,6 +170,16 @@ export function serializeDocument(
             summary: a.summary,
             diff: safeJsonParse<unknown>(a.diff_json, null),
             createdAt: a.created_at,
+          })),
+        }
+      : {}),
+    ...(notes
+      ? {
+          notes: notes.map((n) => ({
+            id: n.id,
+            author: n.author,
+            note: n.note,
+            createdAt: n.created_at,
           })),
         }
       : {}),

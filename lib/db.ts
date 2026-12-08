@@ -70,11 +70,18 @@ async function getNodeSqliteDatabase(): Promise<SqlDatabase> {
       const pathMod = await import(/* @vite-ignore */ "node:path");
       const dbPath = pathMod.join(process.cwd(), "vince-ledger-local.db");
       const db = new sqliteMod.DatabaseSync(dbPath) as NodeSqliteDatabase;
-      const migrationSql = fsMod.readFileSync(
-        pathMod.join(process.cwd(), "migrations", "0001_init.sql"),
-        "utf8"
-      );
-      db.exec(migrationSql);
+      const migDir = pathMod.join(process.cwd(), "migrations");
+      const migFiles = fsMod
+        .readdirSync(migDir)
+        .filter((f: string) => f.endsWith(".sql"))
+        .sort();
+      for (const f of migFiles) {
+        try {
+          db.exec(fsMod.readFileSync(pathMod.join(migDir, f), "utf8"));
+        } catch (err) {
+          if (!String(err).includes("duplicate column name")) throw err;
+        }
+      }
 
       return {
         backendName: "sqlite" as const,

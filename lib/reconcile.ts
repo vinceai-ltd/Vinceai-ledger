@@ -1,4 +1,5 @@
 import { getDb, nowIso } from "./db";
+import { scanExtractedSecurity } from "./intelligence";
 import type { LineItem, ValidationIssue } from "./types";
 import { normalizeTaxId, runDeterministicValidators } from "./validators";
 
@@ -77,6 +78,20 @@ export async function validateAndSaveFlags(
       duplicateInvoiceDocumentId: invoiceMatchId,
     },
   });
+
+  const sec = scanExtractedSecurity({
+    supplier_name: params.supplier_name,
+    invoice_number: params.invoice_number,
+    line_items: params.line_items,
+  });
+  for (const alert of sec.alerts) {
+    issues.push({
+      code: "SECURITY_ALERT",
+      severity: sec.securityRisk === "high" ? "error" : "warning",
+      field: "line_items",
+      message: alert,
+    });
+  }
 
   await db.run("DELETE FROM validation_flags WHERE document_id = ?", [
     params.documentId,
