@@ -165,32 +165,50 @@ export async function extractInvoiceWithGemini(
 
   const startedAt = Date.now();
   const ai = new GoogleGenAI({ apiKey });
-  const modelName = "gemini-2.5-flash";
+  const candidateModels = ["gemini-3.5-flash", "gemini-3.5-flash-lite"];
+  let modelName = candidateModels[0];
+  let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null =
+    null;
+  let lastError: unknown = null;
 
-  const response = await ai.models.generateContent({
-    model: modelName,
-    contents: [
-      {
-        role: "user",
-        parts: [
+  for (const candidate of candidateModels) {
+    try {
+      modelName = candidate;
+      response = await ai.models.generateContent({
+        model: candidate,
+        contents: [
           {
-            inlineData: {
-              mimeType,
-              data: uint8ToBase64(fileBytes),
-            },
-          },
-          {
-            text: SYSTEM_PROMPT,
+            role: "user",
+            parts: [
+              {
+                inlineData: {
+                  mimeType,
+                  data: uint8ToBase64(fileBytes),
+                },
+              },
+              {
+                text: SYSTEM_PROMPT,
+              },
+            ],
           },
         ],
-      },
-    ],
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: EXTRACTION_RESPONSE_SCHEMA,
-      temperature: 0.1,
-    },
-  });
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: EXTRACTION_RESPONSE_SCHEMA,
+          temperature: 0.1,
+        },
+      });
+      break;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  if (!response) {
+    throw lastError instanceof Error
+      ? lastError
+      : new Error("All Gemini extraction models failed.");
+  }
 
   const latencyMs = Date.now() - startedAt;
   const rawText = response.text;

@@ -105,7 +105,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex items-center gap-2.5">
           <div className="hidden items-center gap-1.5 rounded border border-[#35465f] bg-[#243042] px-2.5 py-1 text-[11px] font-medium text-slate-200 sm:flex">
             <ShieldCheck className="h-3.5 w-3.5 text-[#36d399]" />
-            <span>D1 + KV · Gemini 2.5</span>
+            <span>D1 + KV · Gemini 3.5</span>
           </div>
           <div className="flex items-center gap-1.5 rounded border border-[#35465f] bg-[#243042] px-2.5 py-1 text-[11px] font-medium text-slate-200">
             <Building2 className="h-3.5 w-3.5 text-[#66b2ff]" />

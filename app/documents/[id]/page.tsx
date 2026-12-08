@@ -319,7 +319,7 @@ export default function DocumentReviewPage() {
       populateForm(data.document);
       setFeedback({
         type: "success",
-        text: "Gemini 2.5 Flash extraction & deterministic compliance checks completed.",
+        text: "Gemini 3.5 Flash extraction & deterministic compliance checks completed.",
       });
     } catch (err) {
       setFeedback({

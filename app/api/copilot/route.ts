@@ -99,14 +99,23 @@ export async function POST(request: Request) {
 
     const startedAt = Date.now();
     const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: [
-        {
-          role: "user",
-          parts: [
+    const candidateModels = ["gemini-3.5-flash", "gemini-3.5-flash-lite"];
+    let usedModel = candidateModels[0];
+    let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null =
+      null;
+    let lastError: unknown = null;
+
+    for (const candidate of candidateModels) {
+      try {
+        usedModel = candidate;
+        response = await ai.models.generateContent({
+          model: candidate,
+          contents: [
             {
-              text: `You are the Vince AI Ledger CFO & Audit Copilot.
+              role: "user",
+              parts: [
+                {
+                  text: `You are the Vince AI Ledger CFO & Audit Copilot.
 Answer the finance operator's question strictly using ONLY the live Cloudflare D1 ledger snapshot below.
 If the ledger is empty or does not contain data for a question, say so explicitly without fabricating numbers or documents.
 Cite invoice numbers, document IDs, currencies, GL accounts, and validation flag codes accurately and concisely.
@@ -116,14 +125,25 @@ ${JSON.stringify(ledgerSnapshot)}
 
 OPERATOR QUESTION:
 ${parsed.data.question}`,
+                },
+              ],
             },
           ],
-        },
-      ],
-      config: {
-        temperature: 0.1,
-      },
-    });
+          config: {
+            temperature: 0.1,
+          },
+        });
+        break;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    if (!response) {
+      throw lastError instanceof Error
+        ? lastError
+        : new Error("Copilot model failed.");
+    }
 
     const latencyMs = Date.now() - startedAt;
     const answer =
@@ -133,7 +153,7 @@ ${parsed.data.question}`,
       answer,
       evaluatedDocs: ledgerSnapshot.length,
       latencyMs,
-      model: "gemini-2.5-flash",
+      model: usedModel,
     });
   } catch (err) {
     console.error("POST /api/copilot failed:", err);

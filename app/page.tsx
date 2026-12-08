@@ -113,6 +113,7 @@ export default function DashboardPage() {
     text: string;
     latencyMs: number;
     evaluatedDocs: number;
+    model?: string;
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -190,7 +191,7 @@ export default function DashboardPage() {
       for (let i = 0; i < uploadData.documents.length; i++) {
         const doc = uploadData.documents[i];
         setUploadStatus(
-          `Extracting via Gemini 2.5 Flash & running VAT/TRN checks (${i + 1}/${uploadData.documents.length}): ${doc.fileName}...`
+          `Extracting via Gemini 3.5 Flash & running VAT/TRN checks (${i + 1}/${uploadData.documents.length}): ${doc.fileName}...`
         );
         const extractRes = await fetch(`/api/documents/${doc.id}/extract`, {
           method: "POST",
@@ -290,6 +291,7 @@ export default function DashboardPage() {
         answer?: string;
         latencyMs?: number;
         evaluatedDocs?: number;
+        model?: string;
         error?: string;
       };
       if (!res.ok || !data.answer) {
@@ -299,6 +301,7 @@ export default function DashboardPage() {
         text: data.answer,
         latencyMs: data.latencyMs ?? 0,
         evaluatedDocs: data.evaluatedDocs ?? 0,
+        model: data.model,
       });
     } catch (err) {
       setErrorBanner(
@@ -645,7 +648,8 @@ export default function DashboardPage() {
                   Grounded across {copilotAnswer.evaluatedDocs} D1 record(s)
                 </span>
                 <span className="font-mono">
-                  {copilotAnswer.latencyMs} ms · gemini-2.5-flash
+                  {copilotAnswer.latencyMs} ms ·{" "}
+                  {copilotAnswer.model || "gemini-3.5-flash"}
                 </span>
               </div>
               <p className="whitespace-pre-wrap leading-relaxed">
