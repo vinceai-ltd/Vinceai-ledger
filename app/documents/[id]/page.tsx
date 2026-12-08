@@ -362,6 +362,24 @@ export default function DocumentReviewPage() {
   );
 
   const hasBlockingErrors = unresolvedErrors.length > 0 && !overrideWarnings;
+
+  // Keyboard-first triage shortcuts: Cmd/Ctrl+S = Save Draft, Cmd/Ctrl+Enter = Approve & Sync
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (busyAction === null) void saveDraft();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (busyAction === null && !hasBlockingErrors) {
+          void handleApproveOrSync(false);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
   const isArabic = language === "ar" || language === "bilingual";
 
   if (loading) {
@@ -423,6 +441,9 @@ export default function DocumentReviewPage() {
                 </span>
                 <span>{(doc.fileSize / 1024).toFixed(1)} KB</span>
                 <span>{doc.mimeType}</span>
+                <span className="rounded border border-[#d9dfe6] bg-[#f5f6f7] px-1.5 py-0.5 font-mono text-[10px] text-[#354a5f]">
+                  ⌘S Save · ⌘⏎ Post to ERP
+                </span>
                 {doc.extraction?.confidence_scores && (
                   <span className="inline-flex items-center gap-1 font-semibold text-[#0a6ed1]">
                     <Sparkles className="h-3.5 w-3.5" />

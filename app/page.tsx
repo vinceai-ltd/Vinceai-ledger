@@ -5,17 +5,21 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowUpRight,
+  Bot,
   CheckCircle2,
   Clock,
   Download,
   FileSpreadsheet,
   FileText,
+  Gauge,
   Loader2,
   RefreshCw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   UploadCloud,
+  Zap,
 } from "lucide-react";
 import { LanguageBadge, StatusBadge } from "@/components/StatusBadge";
 
@@ -59,6 +63,14 @@ interface Kpis {
   flaggedErrors: number;
 }
 
+interface Telemetry {
+  straightThroughRate: number;
+  avgCycleTimeSec: number | null;
+  hoursSaved: number;
+  leakageGuardedCount: number;
+  autopilotReadyCount: number;
+}
+
 export default function DashboardPage() {
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [kpis, setKpis] = useState<Kpis>({
@@ -68,9 +80,19 @@ export default function DashboardPage() {
     synced: 0,
     flaggedErrors: 0,
   });
+  const [telemetry, setTelemetry] = useState<Telemetry>({
+    straightThroughRate: 0,
+    avgCycleTimeSec: null,
+    hoursSaved: 0,
+    leakageGuardedCount: 0,
+    autopilotReadyCount: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [runningAutopilot, setRunningAutopilot] = useState(false);
+  const [autoPostClean, setAutoPostClean] = useState(true);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [infoBanner, setInfoBanner] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -85,9 +107,11 @@ export default function DashboardPage() {
       if (!res.ok) throw new Error("Failed to fetch documents");
       const data = (await res.json()) as {
         kpis: Kpis;
+        telemetry?: Telemetry;
         documents: DocumentRow[];
       };
       setKpis(data.kpis);
+      if (data.telemetry) setTelemetry(data.telemetry);
       setDocuments(data.documents);
     } catch (err) {
       setErrorBanner(
@@ -108,6 +132,7 @@ export default function DashboardPage() {
 
     setUploading(true);
     setErrorBanner(null);
+    setInfoBanner(null);
     setUploadStatus(`Uploading ${files.length} document(s)...`);
 
     try {
@@ -132,6 +157,7 @@ export default function DashboardPage() {
 
       await loadDocuments();
 
+      const extractedIds: string[] = [];
       for (let i = 0; i < uploadData.documents.length; i++) {
         const doc = uploadData.documents[i];
         setUploadStatus(
@@ -147,6 +173,32 @@ export default function DashboardPage() {
           setErrorBanner(
             `Uploaded "${doc.fileName}", but AI extraction failed: ${errJson.error || extractRes.statusText}`
           );
+        } else {
+          extractedIds.push(doc.id);
+        }
+        await loadDocuments();
+      }
+
+      if (autoPostClean && extractedIds.length > 0) {
+        setUploadStatus(
+          `Running Autopilot Zero-Touch gate on ${extractedIds.length} extracted invoice(s)...`
+        );
+        const autoRes = await fetch("/api/autopilot", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            minConfidence: 0.85,
+            documentIds: extractedIds,
+          }),
+        });
+        if (autoRes.ok) {
+          const autoData = (await autoRes.json()) as {
+            syncedCount: number;
+            heldCount: number;
+          };
+          setInfoBanner(
+            `Autopilot Zero-Touch: ${autoData.syncedCount} clean invoice(s) auto-posted to ERP, ${autoData.heldCount} held for exception triage.`
+          );
         }
         await loadDocuments();
       }
@@ -160,6 +212,36 @@ export default function DashboardPage() {
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
+    }
+  };
+
+  const handleRunAutopilot = async () => {
+    setRunningAutopilot(true);
+    setErrorBanner(null);
+    setInfoBanner(null);
+    try {
+      const res = await fetch("/api/autopilot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ minConfidence: 0.85 }),
+      });
+      const data = (await res.json()) as {
+        evaluated?: number;
+        syncedCount?: number;
+        heldCount?: number;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || "Autopilot failed");
+      setInfoBanner(
+        `Autopilot swept ${data.evaluated ?? 0} pending invoice(s): ${data.syncedCount ?? 0} auto-posted to ERP, ${data.heldCount ?? 0} held for human exception review.`
+      );
+      await loadDocuments();
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Autopilot execution failed"
+      );
+    } finally {
+      setRunningAutopilot(false);
     }
   };
 
@@ -232,6 +314,9 @@ export default function DashboardPage() {
   });
 
   const exportableCount = kpis.approved + kpis.synced;
+  const nextExceptionDoc = documents.find(
+    (d) => d.status === "needs_review" || d.status === "failed"
+  );
 
   return (
     <div className="space-y-4">
@@ -263,6 +348,31 @@ export default function DashboardPage() {
             {uploading ? "Ingesting..." : "Upload Invoices"}
           </button>
 
+          <button
+            type="button"
+            disabled={runningAutopilot || telemetry.autopilotReadyCount === 0}
+            onClick={() => void handleRunAutopilot()}
+            className="inline-flex items-center gap-1.5 rounded bg-[#107e3e] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#0b6330] disabled:cursor-not-allowed disabled:bg-[#9fd7b5] disabled:text-white"
+            title="Zero-touch approve & sync all clean invoices with >= 85% AI confidence"
+          >
+            {runningAutopilot ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Bot className="h-3.5 w-3.5" />
+            )}
+            Run Autopilot ({telemetry.autopilotReadyCount})
+          </button>
+
+          {nextExceptionDoc && (
+            <Link
+              href={`/documents/${nextExceptionDoc.id}`}
+              className="inline-flex items-center gap-1 rounded border border-[#e9730c] bg-[#fff4e5] px-3 py-2 text-xs font-semibold text-[#b24b00] hover:bg-[#ffe8cc]"
+            >
+              <Zap className="h-3.5 w-3.5" />
+              Triage Next Exception →
+            </Link>
+          )}
+
           <a
             href="/api/export?format=csv"
             className={`inline-flex items-center gap-1.5 rounded border px-3 py-2 text-xs font-semibold transition ${
@@ -272,7 +382,7 @@ export default function DashboardPage() {
             }`}
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-[#107e3e]" />
-            Export CSV ({exportableCount})
+            CSV ({exportableCount})
           </a>
 
           <a
@@ -284,7 +394,7 @@ export default function DashboardPage() {
             }`}
           >
             <Download className="h-3.5 w-3.5 text-[#0a6ed1]" />
-            Export JSON ({exportableCount})
+            JSON ({exportableCount})
           </a>
         </div>
       </div>
@@ -344,7 +454,73 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* SAP Message Strip for Errors */}
+      {/* First-Principles Velocity & Leakage Telemetry Strip */}
+      <div className="grid grid-cols-2 gap-3 rounded-md border border-[#d9dfe6] bg-[#1b2432] px-4 py-3 text-white lg:grid-cols-4">
+        <div className="flex items-center gap-2.5">
+          <Gauge className="h-4 w-4 shrink-0 text-[#36d399]" />
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Straight-Through Rate
+            </div>
+            <div className="text-sm font-bold tabular-nums text-white">
+              {telemetry.straightThroughRate}% zero-flag accuracy
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <Zap className="h-4 w-4 shrink-0 text-[#66b2ff]" />
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Avg Cycle Time (Ingest → ERP)
+            </div>
+            <div className="text-sm font-bold tabular-nums text-white">
+              {telemetry.avgCycleTimeSec !== null
+                ? `${telemetry.avgCycleTimeSec}s`
+                : "Awaiting first sync"}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <Clock className="h-4 w-4 shrink-0 text-[#fbbf24]" />
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              AP Labor Eliminated
+            </div>
+            <div className="text-sm font-bold tabular-nums text-white">
+              {telemetry.hoursSaved} hrs saved
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-[#f87171]" />
+          <div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Duplicate / Math Guarded
+            </div>
+            <div className="text-sm font-bold tabular-nums text-white">
+              {telemetry.leakageGuardedCount} blocked exception(s)
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* SAP Message Strips */}
+      {infoBanner && (
+        <div className="flex items-start justify-between gap-3 rounded-md border border-[#9fd7b5] bg-[#ebf8f1] px-4 py-2.5 text-xs font-medium text-[#107e3e]">
+          <div className="flex items-start gap-2">
+            <Bot className="mt-0.5 h-4 w-4 shrink-0 text-[#107e3e]" />
+            <span>{infoBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInfoBanner(null)}
+            className="font-semibold hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {errorBanner && (
         <div className="flex items-start justify-between gap-3 rounded-md border border-[#f4b6b6] bg-[#ffebeb] px-4 py-2.5 text-xs text-[#7f0000]">
           <div className="flex items-start gap-2">
@@ -415,14 +591,25 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={uploading}
-            onClick={() => fileInputRef.current?.click()}
-            className="shrink-0 rounded border border-[#0070f2] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0070f2] transition hover:bg-[#ebf3fa] disabled:opacity-50"
-          >
-            Browse Files
-          </button>
+          <div className="flex shrink-0 items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-1.5 rounded border border-[#d9dfe6] bg-[#f5f6f7] px-2.5 py-1.5 text-[11px] font-semibold text-[#1d2d3e]">
+              <input
+                type="checkbox"
+                checked={autoPostClean}
+                onChange={(e) => setAutoPostClean(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-[#8997a5] text-[#0070f2]"
+              />
+              <span>Autopilot Zero-Touch (≥85% clean → ERP)</span>
+            </label>
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="shrink-0 rounded border border-[#0070f2] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0070f2] transition hover:bg-[#ebf3fa] disabled:opacity-50"
+            >
+              Browse Files
+            </button>
+          </div>
         </div>
       </div>
 

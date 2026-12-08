@@ -97,6 +97,58 @@ export async function GET() {
       ).length,
     };
 
+    const evaluatedDocs = serialized.filter((d) => d.extraction !== null);
+    const cleanDocs = evaluatedDocs.filter(
+      (d) => d.validationFlags.length === 0
+    );
+    const straightThroughRate =
+      evaluatedDocs.length > 0
+        ? Math.round((cleanDocs.length / evaluatedDocs.length) * 100)
+        : 0;
+
+    const cycleDurationsSec = serialized
+      .filter((d) => d.status === "synced" && d.syncedAt)
+      .map((d) => {
+        const start = Date.parse(d.createdAt);
+        const end = Date.parse(d.syncedAt!);
+        return Number.isFinite(start) && Number.isFinite(end) && end >= start
+          ? (end - start) / 1000
+          : null;
+      })
+      .filter((v): v is number => v !== null);
+
+    const avgCycleTimeSec =
+      cycleDurationsSec.length > 0
+        ? Math.round(
+            (cycleDurationsSec.reduce((a, b) => a + b, 0) /
+              cycleDurationsSec.length) *
+              10
+          ) / 10
+        : null;
+
+    const leakageGuardedDocs = serialized.filter((d) =>
+      d.validationFlags.some(
+        (f) =>
+          !f.resolved &&
+          (f.code === "DUPLICATE_FILE" ||
+            f.code === "DUPLICATE_INVOICE" ||
+            f.code === "MATH_MISMATCH")
+      )
+    );
+
+    const telemetry = {
+      straightThroughRate,
+      avgCycleTimeSec,
+      hoursSaved: Math.round(((kpis.synced + kpis.approved) * 8) / 6) / 10,
+      leakageGuardedCount: leakageGuardedDocs.length,
+      autopilotReadyCount: serialized.filter(
+        (d) =>
+          d.status === "needs_review" &&
+          d.validationFlags.length === 0 &&
+          (d.extraction?.confidence_scores?.overall ?? 0) >= 0.85
+      ).length,
+    };
+
     return NextResponse.json({
       tenant: tenant
         ? {
@@ -107,6 +159,7 @@ export async function GET() {
           }
         : null,
       kpis,
+      telemetry,
       documents: serialized,
     });
   } catch (err) {
