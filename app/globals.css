@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --sap-shell-bg: #1b2432;
+    --sap-canvas-bg: #f5f6f7;
+    --sap-card-bg: #ffffff;
+    --sap-border: #d9dfe6;
+    --sap-brand: #0070f2;
+    --sap-brand-hover: #0057c2;
+    --sap-text-primary: #1d2d3e;
+    --sap-text-secondary: #556b82;
+    --sap-positive: #107e3e;
+    --sap-critical: #e9730c;
+    --sap-negative: #bb0000;
+  }
+
+  body {
+    background-color: var(--sap-canvas-bg);
+    color: var(--sap-text-primary);
+    font-family: "72", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

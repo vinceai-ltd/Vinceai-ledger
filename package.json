@@ -1,0 +1,43 @@
+{
+  "name": "vince-ledger",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vince Ledger by Vince AI Ltd - AI Document-to-ERP & VAT/TRN Reconciliation Platform",
+  "scripts": {
+    "dev": "vite dev --port 3000",
+    "build": "vite build",
+    "start": "wrangler dev --config dist/server/wrangler.json",
+    "deploy": "vite build && wrangler deploy --config dist/server/wrangler.json",
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "cf-typegen": "wrangler types"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "lucide-react": "^0.511.0",
+    "next": "^15.3.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vinext": "^1.4.7",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.1",
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-rsc": "^0.5.41",
+    "react-server-dom-webpack": "^19.3.1",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.8.3",
+    "vite": "^8.4.1",
+    "vitest": "^3.1.3",
+    "wrangler": "^4.171.0"
+  }
+}
